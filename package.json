@@ -1,0 +1,43 @@
+{
+  "name": "@local/create-picture",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "本地文生图工具：把 ImageAITurboU 的 sd-cli（Qwen-Image-2.1-Turbo-Uncensored）变成 QQ agent 的 picture_* MCP 工具（生成 / 发图 / 记录查询 / 环境自检）。",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "main": "./src/mcp-tools.js",
+  "exports": {
+    ".": "./src/mcp-tools.js",
+    "./mcp-tools": "./src/mcp-tools.js",
+    "./engine": "./src/engine.js",
+    "./sizes": "./src/sizes.js",
+    "./qq-send": "./src/qq-send.js",
+    "./gallery": "./src/gallery.js",
+    "./config": "./src/config.js",
+    "./cli": "./src/cli.js",
+    "./package.json": "./package.json"
+  },
+  "meta": {
+    "title": "画图",
+    "description": "用本机 Qwen-Image 模型画图，并把图发进 QQ 会话。"
+  },
+  "files": [
+    "src/*.js",
+    "scripts/*.mjs",
+    "config.example.json",
+    "README.md"
+  ],
+  "scripts": {
+    "generate": "node src/cli.js",
+    "doctor": "node src/cli.js --doctor",
+    "send": "node src/cli.js --send-only",
+    "test": "node --test",
+    "integrate:check": "node scripts/integrate-bridge.mjs --check",
+    "integrate:apply": "node scripts/integrate-bridge.mjs --apply",
+    "integrate:remove": "node scripts/integrate-bridge.mjs --remove",
+    "verify": "node scripts/verify-mcp.mjs"
+  }
+}

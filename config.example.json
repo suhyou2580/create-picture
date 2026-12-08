@@ -1,0 +1,50 @@
+{
+  "enabled": true,
+
+  "imageAiRoot": "D:\\ImageAITurboU",
+  "outputDir": "",
+  "cliRelative": "stable-diffusion\\sd-cli.exe",
+  "backend": "cuda0",
+  "mmap": true,
+  "offloadToCpu": false,
+
+  "defaults": {
+    "size": "1K",
+    "ratio": "1:1",
+    "steps": 4,
+    "cfgScale": 1,
+    "randomizeSeed": true
+  },
+
+  "limits": {
+    "minSide": 256,
+    "maxSide": 4096,
+    "minSteps": 1,
+    "maxSteps": 8,
+    "minCfg": 1,
+    "maxCfg": 5,
+    "maxPromptChars": 1500,
+    "maxCacheEntries": 2000,
+    "timeoutMs": 1200000,
+    "queueWaitMs": 900000,
+    "maxLogChars": 4000
+  },
+
+  "webui": {
+    "enabled": true,
+    "url": "http://127.0.0.1:7860",
+    "probeTimeoutMs": 2500
+  },
+
+  "qq": {
+    "enabled": true,
+    "bridgeConfigFile": "D:\\qq-bridge\\config.json",
+    "httpUrl": "",
+    "accessToken": "",
+    "allowGroups": [],
+    "allowPrivate": [],
+    "maxSendBytes": 8388608,
+    "captionGapMs": 700,
+    "requestTimeoutMs": 60000
+  }
+}
