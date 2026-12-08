@@ -52,7 +52,7 @@ export const pictureToolSpecs = [
     description:
       '画一张图。默认 provider 是本机 stable-diffusion.cpp（sd-cli，Qwen-Image 系列权重），也可以按配置切到 sd-server（A1111 兼容 HTTP）或 openai 兼容 images API；想临时换后端传 provider。'
       + 'prompt 中文英文都行，直接描述画面：主体 + 动作 + 场景 + 光线 + 风格，越具体越好（"雨夜便利店门口的橘猫，霓虹反光，电影感"）。'
-      + '默认 1024×1024、8 步、CFG 1.5、比例 1:1（本机默认档）——1024×1024 / 8 步 / CFG 1.5 实测约 126 秒，画面最稳。'
+      + '默认就是标准档：1K（1024×1024）、8 步、CFG 1、CPU 卸载、比例 1:1——**不要自己改这三项**（尺寸/步数/卸载）。'
       + '要别的比例传 ratio（16:9 / 9:16 / 4:3 / 3:4 / 3:2 / 2:3 / 21:9），要精确像素传 width/height（256~4096，自动 64 对齐）。'
       + 'sd-cli 后端同一时间只能画一张，正在画时再调会排队等，别连续重复提交。'
       + '改图/参考图：把本地图片绝对路径传给 init_image（sd-cli 走 -r，sd-server 走 img2img）。'
@@ -69,7 +69,7 @@ export const pictureToolSpecs = [
         width: { type: 'number', description: '指定宽度（256~4096），给了就覆盖 size+ratio 推导。' },
         height: { type: 'number', description: '指定高度（256~4096）。' },
         steps: { type: 'number', description: '采样步数，默认 8（本机口径），上限 8。除非用户明确要求，不要改。' },
-        cfg_scale: { type: 'number', description: 'CFG Scale，默认 1.5（范围 1~5）。1 画面发软、2 起偏插画扁平；1.5 最平衡，但比 1 慢约 60%。' },
+        cfg_scale: { type: 'number', description: 'CFG Scale，标准档 1（范围 1~5）。只有在使用者明确要求"更锐/更听话"时才传 1.5~2，代价是慢约 60%。' },
         seed: { type: 'number', description: '随机种子。想复现/微调上一张就传上次返回的 seed；不传则随机。' },
         init_image: { type: 'string', description: '参考图/待编辑图片的本地绝对路径（可选）。' },
         provider: { type: 'string', enum: PROVIDER_TYPES, description: '临时覆盖 provider（默认用配置里的那个）。' },

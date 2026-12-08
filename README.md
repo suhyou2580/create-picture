@@ -140,21 +140,22 @@ sd-server.exe --diffusion-model ... --llm ... --vae ... --mmap --listen-ip 127.0
 `size` 留空会按比例自动映射到该模型支持的尺寸档（`gpt-image` / `dall-e-3` / `dall-e-2` 各一套）；
 `gpt-image-*` 不传 `response_format`（它默认就返回 b64），`dall-e-*` 按配置传。one-api / new-api 这类网关把 `baseUrl` 指过去就行。
 
-**实测（RTX 5060 Laptop 8 GB / 32 GB RAM，Qwen-Image-2.1-Turbo Q4_K）**
+**实测（RTX 5060 Laptop 8 GB / 32 GB RAM，Qwen-Image-2.1-Turbo Q4_K，同 seed 对照）**
 
-| 口径（全部 1024×1024，同 seed 对照） | 耗时 | 画质 |
+| 口径（全部 1024×1024） | 耗时 | 画质 |
 | --- | --- | --- |
-| 8 步 + **CFG 1.5** + CPU 卸载 + mmap | **126 秒** | **最稳，推荐默认** |
+| **标准档：8 步 + CFG 1 + CPU 卸载 + mmap** | **78 秒** | 本机口径。画面偏软、结构和配件（墨镜/板子）易变形 |
+| 8 步 + CFG 1.5 + CPU 卸载 + mmap（**可选调参，非默认**） | 126 秒 | 结构最稳、细节最全；CFG>1 要跑 uncond 分支，慢约 60% |
 | 6 步 + CFG 1.5 + CPU 卸载 + mmap | 106 秒 | 毛发细节最多，水花略碎 |
-| 8 步 + CFG 1 + CPU 卸载 + mmap | 78 秒 | 画面发软、结构易崩（墨镜/板子变形） |
-| 4 步 + CFG 1 + mmap | 73 秒 | 明显欠采样（狗脸糊成一团） |
+| 4 步 + CFG 1 + mmap | 73 秒 | 明显欠采样（主体糊成一团） |
 | 任意步数 + CPU 卸载 + **不开 mmap** | **> 15 分钟** | —— |
 
-### 画质三条实测结论
+### 画质实测结论
 
-1. **步数不能省**：4 步在这套 Q4_K 量化权重上明显欠采样（主体糊、配件错位）；6~8 步才稳。网上"Turbo 4 步就够"是 fp16 原版权重的结论，量化后不成立。
-2. **CFG 要从 1 提到 1.5**：CFG=1 时无负面引导，画面发软、提示词遵循差；1.5 结构与细节同时最好；2.0 起偏插画扁平。代价是 CFG>1 要跑 uncond 分支，**慢约 60%**（78s → 126s）。
-3. **天花板在权重**：当前 diffusion 是 Q4_K 量化、"abliterated（去审查消融）"版本，细节上限由它决定。想再上一个档次只能换更高精度或原版权重（Q8 起步 ~8 GB 显存，8 GB 卡基本别想 2K）。
+1. **标准档（1K / 8 步 / CFG 1 / CPU 卸载）不是画质最优解，但它是本机口径**——代码不做替换，也不替你决定；想更锐只能显式传 `cfg_scale: 1.5`。
+2. **步数不能省**：4 步在这套 Q4_K 量化权重上明显欠采样（主体糊、配件错位）；8 步才稳。网上"Turbo 4 步就够"是 fp16 原版权重的结论，量化后不成立。
+3. **CFG=1 时画面偏软**：无负面引导，提示词遵循弱；1.5 结构与细节明显更好（代价慢 60%），2.0 起偏插画扁平。
+4. **天花板在权重**：当前 diffusion 是 Q4_K 量化、"abliterated（去审查消融）"版本，细节上限由它决定。想再上一个档次只能换更高精度或原版权重（Q8 起步 ~8 GB 显存，8 GB 卡基本别想 2K）。
 
 ---
 
@@ -229,7 +230,8 @@ sd-server.exe --diffusion-model ... --llm ... --vae ... --mmap --listen-ip 127.0
 
 环境变量（优先级高于文件）：`PICTURE_PROVIDER`、`PICTURE_DELIVERY`、`PICTURE_IMAGE_ROOT`、`PICTURE_OUTPUT_DIR`、`PICTURE_BACKEND`、`PICTURE_DISABLED=1`。
 
-默认档（可在 `defaults` 改）：`1K`、`1:1`、**8 步**、**CFG 1.5**、随机 seed。`limits` 管上下限与超时（`timeoutMs` 单张上限、`queueWaitMs` 排队上限）。
+默认档（可在 `defaults` 改）——**标准档：`1K`（1024×1024）、`1:1`、8 步、CFG 1、CPU 卸载、随机 seed**。
+尺寸/步数/卸载这三项是使用者的硬口径，代码不替他改；`limits` 管上下限与超时（`timeoutMs` 单张上限、`queueWaitMs` 排队上限）。
 
 ---
 

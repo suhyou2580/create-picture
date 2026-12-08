@@ -63,7 +63,7 @@
     "size": "1K",
     "ratio": "1:1",
     "steps": 8,
-    "cfgScale": 1.5,
+    "cfgScale": 1,
     "randomizeSeed": true
   },
 
