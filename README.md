@@ -21,6 +21,11 @@ D:\qq-bridge\restart.bat      # 或关掉重开 启动DSH.bat
 node scripts/verify-mcp.mjs
 #   → "registered_ok": true，"picture_tools": ["picture_generate", ...]
 
+# 3b) 端到端自测：走 MCP 真的画一张并直接发进 QQ（约 90 秒，会往会话里发一张图）
+node scripts/verify-mcp.mjs --call picture_generate --args-file scripts/e2e-args.example.json
+#   中文参数一定要用 --args-file（UTF-8 文件）：PowerShell 把命令行参数按代码页转换，
+#   中文经常到不了对面（JSON.parse 失败 → 变成空对象 → 报 prompt undefined）
+
 # 4) 不需要了就整段撤掉
 node scripts/integrate-bridge.mjs --remove
 ```
