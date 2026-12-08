@@ -99,7 +99,9 @@ export const DEFAULT_CONFIG = {
     size: '1K', // 1K / 2K / 4K
     ratio: '1:1',
     steps: 8,
-    cfgScale: 1,
+    // 实测（同 seed / 1024×1024 / 8 步）：CFG 1 画面发软、墨镜与毛发糊；1.5 结构与细节都最好；
+    // 2.0 起偏插画扁平。CFG>1 要跑 uncond 分支，速度约慢 60%（78s → 126s），值得。
+    cfgScale: 1.5,
     randomizeSeed: true,
   },
   limits: {

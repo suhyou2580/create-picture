@@ -75,6 +75,7 @@ test('配置：默认 provider/delivery 就是本机现有这套', () => {
   assert.equal(cfg.providerType, 'sd-cli');
   assert.equal(cfg.defaults.steps, 8);
   assert.equal(cfg.defaults.ratio, '1:1');
+  assert.equal(cfg.defaults.cfgScale, 1.5, 'CFG 1 画面发软，默认应是 1.5');
   assert.equal(cfg.mmap, true);
   assert.equal(cfg.offloadToCpu, true);
   assert.equal(cfg.backend, 'cuda0');
