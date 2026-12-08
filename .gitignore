@@ -1,11 +1,11 @@
-# 运行期数据：生成记录、锁、临时提示词文件、端到端测试参数
+# 运行期数据：生成记录、锁、临时提示词文件
 data/
-!data/.gitkeep
 
 # 本机配置（可能含网关 token / 白名单，别进仓库）
 config.json
 
-# 生成产物（在 D:\ImageAITurboU\output，不在本仓库，仅防御性忽略）
+# 生成产物
+outputs/
 output/
 
 node_modules/

@@ -19,7 +19,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(HERE, '..');
 const TOOLS_FILE = path.join(PLUGIN_ROOT, 'src', 'mcp-tools.js');
-const BRIDGE_FILE = process.env.PICTURE_BRIDGE_SERVER
+// 目标：任意"既有 MCP server 入口文件"。--target 优先，其次环境变量，最后是本机 QQ 桥接的默认路径。
+const TARGET_ARG = (() => {
+  const i = process.argv.indexOf('--target');
+  return i !== -1 ? process.argv[i + 1] : null;
+})();
+const BRIDGE_FILE = TARGET_ARG
+  || process.env.PICTURE_BRIDGE_SERVER
   || 'D:\\qq-bridge\\src\\mcp-host-server.js';
 
 const BEGIN = '// === create-picture MCP tools (additive) BEGIN ===';

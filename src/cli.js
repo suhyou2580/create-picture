@@ -1,26 +1,28 @@
 #!/usr/bin/env node
 /**
- * 命令行入口（给人和给脚本用；QQ agent 走 MCP 工具，不走这里）。
+ * 命令行入口（给人和给脚本用；agent 走 MCP 工具，不走这里）。
  *
  * 例：
- *   node src/cli.js --doctor
+ *   node src/cli.js --status
  *   node src/cli.js --prompt "雨夜便利店门口的橘猫，霓虹反光" --ratio 16:9
- *   node src/cli.js --prompt "..." --send-to group:705836702 --caption "画好了"
+ *   node src/cli.js --prompt "..." --provider openai --size 1K
+ *   node src/cli.js --prompt "..." --target group:705836702 --caption "画好了"
  *   node src/cli.js --list
- *   node src/cli.js --send-only last --send-to private:2077884862
+ *   node src/cli.js --send-only last --target private:2077884862 --delivery qq-onebot
  */
 import path from 'node:path';
 
 import { loadConfig } from './config.js';
-import { generate, modelStatus, currentLock, probeWebui } from './engine.js';
+import { generateImage, describeProviders } from './providers/index.js';
+import { deliverImage, describeDeliveries } from './deliver/index.js';
 import { listRecords, appendRecord, findRecord } from './gallery.js';
-import { sendImage, probeGateway } from './qq-send.js';
 
 function parseArgs(argv) {
   const out = { _: [] };
   const takesValue = new Set([
     'prompt', 'negative', 'ratio', 'size', 'width', 'height', 'steps', 'cfg', 'seed', 'init',
-    'send-to', 'caption', 'list', 'reply-to-message-id', 'at-user-id', 'file', 'send-only',
+    'target', 'send-to', 'delivery', 'provider', 'caption', 'list', 'reply-to-message-id',
+    'at-user-id', 'file', 'send-only',
   ]);
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
@@ -39,13 +41,13 @@ function parseArgs(argv) {
 
 function usage() {
   return [
-    'create picture —— 本地画图工具',
+    'create picture —— 通用画图工具（provider × delivery）',
     '',
     '用法：',
     '  node src/cli.js --prompt "画面描述" [选项]',
-    '  node src/cli.js --doctor                      环境自检',
-    '  node src/cli.js --list [--list N]             最近生成记录',
-    '  node src/cli.js --send-only <file|last> --send-to <key>',
+    '  node src/cli.js --status                       环境与 provider/delivery 自检',
+    '  node src/cli.js --list [N]                     最近生成记录',
+    '  node src/cli.js --send-only <file|last> --target <target>',
     '',
     '选项：',
     '  --prompt <text>        画面描述（必填，中文英文都行）',
@@ -53,14 +55,33 @@ function usage() {
     '  --ratio <r>            1:1 | 16:9 | 9:16 | 4:3 | 3:4 | 3:2 | 2:3 | 21:9 | 9:21',
     '  --size <s>             1K | 2K | 4K（默认 1K）',
     '  --width/--height <n>   精确像素（256~4096，自动 64 对齐）',
-    '  --steps <n>            采样步数（默认 4，上限 8）',
-    '  --cfg <n>              CFG Scale（默认 1，范围 1~5）',
+    '  --steps <n>            采样步数（默认 8，上限 8）',
+    '  --cfg <n>              CFG Scale（默认 1）',
     '  --seed <n>             随机种子（复现上一张用）',
     '  --init <path>          参考图绝对路径（编辑模式）',
-    '  --send-to <key>        生成后发进 QQ，如 group:705836702',
-    '  --caption <text>       发图前那句话',
+    '  --provider <id>        临时换后端：sd-cli | sd-server | openai（或 config 里自定义的 id）',
+    '  --target <target>      画完直接投递（qq-onebot: group:<群号> / private:<QQ号>）',
+    '  --delivery <id>        临时换投递通道：qq-onebot | webhook | local',
+    '  --caption <text>       投递前那句话',
     '  --json                 只输出 JSON（给脚本用）',
   ].join('\n');
+}
+
+async function statusReport(cfg) {
+  const providers = await describeProviders(cfg);
+  const deliveries = await describeDeliveries(cfg);
+  return {
+    ok: Boolean(providers.find((p) => p.active)?.ok),
+    plugin_root: cfg.pluginRoot,
+    provider: cfg.providerName,
+    delivery: cfg.deliveryName,
+    providers,
+    deliveries,
+    defaults: cfg.defaults,
+    limits: cfg.limits,
+    output_dir: cfg.outputDir,
+    warnings: cfg.warnings ?? [],
+  };
 }
 
 async function main() {
@@ -69,24 +90,8 @@ async function main() {
 
   if (args.help || args.h) { console.log(usage()); return 0; }
 
-  if (args.doctor) {
-    const status = modelStatus(cfg);
-    const lock = currentLock(cfg);
-    const webui = await probeWebui(cfg);
-    const gateway = await probeGateway(cfg);
-    const report = {
-      ok: status.cli.exists && status.missing.length === 0,
-      plugin_root: cfg.pluginRoot,
-      backend: cfg.backend,
-      offload_to_cpu: cfg.offloadToCpu,
-      cli: status.cli,
-      models: status.models.map((m) => ({ role: m.role, name: m.name, exists: m.exists, mb: Math.round(m.bytes / 1048576) })),
-      missing: status.missing,
-      output_dir: cfg.outputDir,
-      busy: lock,
-      webui,
-      qq_send: gateway,
-    };
+  if (args.status || args.doctor) {
+    const report = await statusReport(cfg);
     console.log(JSON.stringify(report, null, 2));
     return report.ok ? 0 : 1;
   }
@@ -96,7 +101,7 @@ async function main() {
     const records = listRecords({ limit });
     for (const r of records) {
       const name = String(r.file ?? '').split(/[\\/]/).pop();
-      console.log(`${new Date(r.ts ?? Date.now()).toLocaleString('zh-CN', { hour12: false })}  ${name}  ${r.width ?? '?'}×${r.height ?? '?'}  seed=${r.seed ?? '?'}  ${r.prompt ?? ''}`);
+      console.log(`${new Date(r.ts ?? Date.now()).toLocaleString('zh-CN', { hour12: false })}  ${name}  ${r.width ?? '?'}×${r.height ?? '?'}  ${r.provider ?? '?'}  seed=${r.seed ?? '?'}  ${r.prompt ?? ''}`);
     }
     if (!records.length) console.log('（还没有生成记录）');
     return 0;
@@ -104,19 +109,20 @@ async function main() {
 
   if (args['send-only']) {
     const ref = args['send-only'] === true ? args.file : args['send-only'];
-    const record = findRecord(String(ref ?? ''));
+    const record = ref === 'last' ? listRecords({ limit: 1 })[0] : findRecord(String(ref ?? ''));
     const file = ref === 'last'
-      ? listRecords({ limit: 1 })[0]?.file
-      : (record?.file && ref !== 'last' ? record.file : path.resolve(String(ref)));
+      ? record?.file
+      : (record?.file ?? path.resolve(String(ref)));
     if (!file) { console.error('找不到图片：' + ref); return 1; }
-    if (!args['send-to'] || args['send-to'] === true) { console.error('缺少 --send-to <key>'); return 1; }
-    const sent = await sendImage(cfg, {
-      key: String(args['send-to']),
+    const target = args.target ?? args['send-to'];
+    if (!target || target === true) { console.error('缺少 --target <target>'); return 1; }
+    const sent = await deliverImage(cfg, {
+      target: String(target),
       file,
       caption: typeof args.caption === 'string' ? args.caption : undefined,
       replyToMessageId: args['reply-to-message-id'],
       atUserId: args['at-user-id'],
-    });
+    }, typeof args.delivery === 'string' ? args.delivery : undefined);
     console.log(JSON.stringify(sent, null, 2));
     return 0;
   }
@@ -126,7 +132,7 @@ async function main() {
     return 2;
   }
 
-  const result = await generate(cfg, {
+  const result = await generateImage(cfg, {
     prompt: String(args.prompt),
     negative: typeof args.negative === 'string' ? args.negative : undefined,
     ratio: typeof args.ratio === 'string' ? args.ratio : undefined,
@@ -137,10 +143,10 @@ async function main() {
     cfgScale: args.cfg !== undefined ? Number(args.cfg) : undefined,
     seed: args.seed !== undefined ? Number(args.seed) : undefined,
     initImage: typeof args.init === 'string' ? args.init : undefined,
-  });
+  }, typeof args.provider === 'string' ? args.provider : undefined);
 
   if (!result.ok) {
-    console.error(JSON.stringify({ ok: false, error: result.error, exit_code: result.exitCode, log: result.log }, null, 2));
+    console.error(JSON.stringify({ ok: false, provider: result.provider, error: result.error, exit_code: result.exitCode, log: result.log }, null, 2));
     return 1;
   }
 
@@ -154,6 +160,7 @@ async function main() {
     steps: result.steps,
     cfgScale: result.cfgScale,
     seed: result.seed,
+    provider: result.provider,
     prompt: result.prompt,
     negative: result.negative ?? '',
     initImage: result.initImage ?? null,
@@ -164,6 +171,7 @@ async function main() {
   const payload = {
     ok: true,
     file: result.file,
+    provider: result.provider,
     width: result.width,
     height: result.height,
     ratio: result.ratio,
@@ -175,17 +183,18 @@ async function main() {
     notes: result.notes ?? [],
   };
 
-  if (args['send-to'] && args['send-to'] !== true) {
+  const target = args.target ?? args['send-to'];
+  if (target && target !== true) {
     try {
-      payload.sent = await sendImage(cfg, {
-        key: String(args['send-to']),
+      payload.delivered = await deliverImage(cfg, {
+        target: String(target),
         file: result.file,
         caption: typeof args.caption === 'string' ? args.caption : undefined,
         replyToMessageId: args['reply-to-message-id'],
         atUserId: args['at-user-id'],
-      });
+      }, typeof args.delivery === 'string' ? args.delivery : undefined);
     } catch (error) {
-      payload.sent = { ok: false, message: String(error?.message ?? error) };
+      payload.delivered = { ok: false, message: String(error?.message ?? error) };
     }
   }
 

@@ -1,37 +1,104 @@
 /**
- * 配置加载：默认值 → config.json 覆盖 → 环境变量覆盖。
+ * 配置加载：默认值 → config.json → 环境变量。**与 agent、与绘图后端解耦**。
  *
- * 设计要点：
- * - 默认值直接指向本机既有安装（D:\ImageAITurboU），拷到别的机器只改 config.json 一处；
- * - 所有数值都做范围裁剪，模型传错参数不会把机器拖死（1024 步、4096 以上尺寸都在这里被拍平）；
- * - 不做"自动探测 GPU"，探测失败会让工具的启动路径变成不确定；后端名来自 config，错了在 doctor 里如实报。
+ * 三个正交概念（改任何一个都不用动代码）：
+ *   - provider：图从哪来（sd-cli 本地二进制 / sd-server A1111 兼容 HTTP / openai 兼容 images API）
+ *   - delivery：图发到哪（qq-onebot / webhook / local 只落盘）
+ *   - 其余：尺寸、步数、超时、队列
+ *
+ * 默认值是"本机现在这套"（sd-cli + ImageAITurboU + QQ OneBot），所以老配置不用改；
+ * 换机器/换模型只改 config.json 里的 providers/deliveries，再切 provider / delivery 两个名字。
+ *
+ * 兼容设计：loadConfig 会把**当前 provider** 的字段镜像到 cfg 顶层（cliPath/modelsDir/backend/
+ * mmap/offloadToCpu/outputDir…）。provider 实现只认这些字段，不必关心自己在 cfg.providers 里叫什么。
  */
 import fs from 'node:fs';
 import path from 'node:path';
 
 import { CONFIG_FILE, PLUGIN_ROOT } from './paths.js';
 
+export const PROVIDER_TYPES = ['sd-cli', 'sd-server', 'openai'];
+export const DELIVERY_TYPES = ['qq-onebot', 'webhook', 'local'];
+
+// 全局产物目录的基准：applyProviderView 需要一个"不随 provider 抖动"的值（sd-cli 会把它改成
+// <imageAiRoot>/output，其它 provider 用这里的全局值）。
+const VIEW_ROOT = { outputDir: '' };
+
 export const DEFAULT_CONFIG = {
   enabled: true,
-  // ImageAITurboU 根目录（app.py / stable-diffusion / models / output 都在它下面）
-  imageAiRoot: 'D:\\ImageAITurboU',
-  // 生成结果落盘目录；留空 = <imageAiRoot>\\output（与网页端同一个目录，用户能找到）
-  outputDir: '',
-  // sd-cli 相对根目录的路径
-  cliRelative: 'stable-diffusion\\sd-cli.exe',
-  // 采样后端；cuda0 = 第一块 NVIDIA 卡。留空/省略走 auto-fit（sd-cli 自己按显存算分配）
-  backend: 'cuda0',
-  // **必须开**：实测同一台机器上，不开 mmap 时 gguf 走逐 tensor 的同步随机读，
-  // 10.8 GB 权重要 ~15 分钟才加载完（4~11 MB/s）；开 --mmap 后 diffusion 模型
-  // 0.2 秒完成、整体从「十几分钟」掉到「一分钟级」。关掉它等于把工具废掉。
-  mmap: true,
-  // 3 GB 显存以下的机器才需要开：它会把参数留在 CPU、每一步重新搬权重去 GPU，
-  // 在 8 GB 卡上反而比 auto-fit 慢一个数量级（实测 4 步要十几分钟）。
-  offloadToCpu: true,
+
+  // ── 图从哪来 ────────────────────────────────────────────────────────────
+  provider: 'sd-cli',
+  providers: {
+    // 本地 stable-diffusion.cpp 命令行（最快；一次进程一张图）
+    'sd-cli': {
+      type: 'sd-cli',
+      imageAiRoot: 'D:\\ImageAITurboU',
+      outputDir: '', // 空 = <imageAiRoot>/output
+      cliRelative: 'stable-diffusion\\sd-cli.exe',
+      backend: 'cuda0',
+      // **必须开**：不开 mmap 时 gguf 走逐 tensor 同步随机读，10.8 GB 权重要 ~15 分钟
+      // （4~11 MB/s）；开了 diffusion 4007 MB 的 200 个 tensor 0.2 秒就位。
+      mmap: true,
+      // CPU 卸载：参数留 CPU、每步搬去 GPU。8 GB 卡上配合 mmap 才能稳（实测 8 步 91 秒）。
+      offloadToCpu: true,
+      webuiUrl: 'http://127.0.0.1:7860', // 顺带探测网页端是否在跑（只做展示）
+      models: {}, // 覆盖下面的默认权重文件名
+    },
+    // stable-diffusion.cpp 的常驻 HTTP 服务 / 任何 A1111 兼容端点（模型只加载一次）
+    'sd-server': {
+      type: 'sd-server',
+      baseUrl: 'http://127.0.0.1:1234',
+      model: '',
+      timeoutMs: 1200000,
+    },
+    // OpenAI 兼容的 images API（官方 / 任何兼容网关：/v1/images/generations）
+    openai: {
+      type: 'openai',
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey: '',
+      apiKeyEnv: 'OPENAI_API_KEY',
+      model: 'gpt-image-1',
+      size: '', // 空 = 按比例自动映射到该模型支持的尺寸
+      quality: 'auto',
+      responseFormat: '', // 空 = 用模型默认（gpt-image-1 不要传 response_format）
+      timeoutMs: 300000,
+    },
+  },
+
+  // ── 图发到哪 ────────────────────────────────────────────────────────────
+  delivery: 'qq-onebot',
+  deliveries: {
+    // QQ（SnowLuma / OneBot v11 HTTP）：网关地址与 token 从桥接配置同源读取
+    'qq-onebot': {
+      type: 'qq-onebot',
+      bridgeConfigFile: 'D:\\qq-bridge\\config.json',
+      httpUrl: '',
+      accessToken: '',
+      allowGroups: [], // 空 = 用 bridgeConfigFile 里的 allow.groups
+      allowPrivate: [],
+      maxSendBytes: 8388608,
+      captionGapMs: 700,
+      requestTimeoutMs: 60000,
+    },
+    // 任意 HTTP 端点：POST JSON（含 base64 图与元数据），自己去接自己的 agent/机器人都行
+    webhook: {
+      type: 'webhook',
+      url: '',
+      token: '',
+      tokenEnv: 'PICTURE_WEBHOOK_TOKEN',
+      timeoutMs: 60000,
+      includeBase64: true,
+    },
+    // 只落盘：把路径交给调用方自己处理（最通用的"不绑定 agent"模式）
+    local: { type: 'local' },
+  },
+
+  // ── 生成参数的默认档 ────────────────────────────────────────────────────
   defaults: {
     size: '1K', // 1K / 2K / 4K
     ratio: '1:1',
-    steps: 8, // 本机口径（用户指定）：8 步、CFG 1、开 CPU 卸载
+    steps: 8,
     cfgScale: 1,
     randomizeSeed: true,
   },
@@ -43,30 +110,16 @@ export const DEFAULT_CONFIG = {
     minCfg: 1,
     maxCfg: 5,
     maxPromptChars: 1500,
-    maxCacheEntries: 2000,
-    // 单张生成的硬超时（首次冷启动要加载 5.3 GB 的 LLM，留足）
     timeoutMs: 20 * 60 * 1000,
-    // 另一张还在画时，最多排队等这么久
     queueWaitMs: 15 * 60 * 1000,
     maxLogChars: 4000,
   },
-  webui: {
-    // 网页端（app.py / gradio）默认监听 127.0.0.1:7860；只用来做可达性展示
-    enabled: true,
-    url: 'http://127.0.0.1:7860',
-    probeTimeoutMs: 2500,
-  },
-  qq: {
-    // 发图走 SnowLuma 的 OneBot HTTP 接口；配置从桥接的 config.json 读（同源，不重复填 token）
-    enabled: true,
-    bridgeConfigFile: 'D:\\qq-bridge\\config.json',
-    httpUrl: '',
-    accessToken: '',
-    allowGroups: [],
-    allowPrivate: [],
-    maxSendBytes: 8 * 1024 * 1024,
-    captionGapMs: 700,
-    requestTimeoutMs: 60000,
+
+  // 非 sd-cli provider 的产物目录（空 = <插件根>/outputs）
+  outputDir: '',
+
+  gallery: {
+    maxEntries: 2000,
   },
 };
 
@@ -74,7 +127,7 @@ function isPlainObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value);
 }
 
-function deepMerge(base, patch) {
+export function deepMerge(base, patch) {
   if (!isPlainObject(patch)) return base;
   const out = Array.isArray(base) ? [...base] : { ...base };
   for (const [key, value] of Object.entries(patch)) {
@@ -109,6 +162,16 @@ export function readConfigFile(file = CONFIG_FILE) {
   }
 }
 
+/** 默认权重文件名（相对 models 目录）：与官方 Turbo 量化包一致，换模型只改 config。 */
+export function defaultModelFiles() {
+  return {
+    diffusion: 'Qwen-Image-2.1-Turbo-AD-Q4_K.gguf',
+    llm: 'Qwen-Image-2.1-Turbo-Abliterated-Uncensored-AD-Q4_K.gguf',
+    llmVision: 'mmproj-Qwen-Image-2.1-Turbo-Abliterated-Uncensored-BF16.gguf',
+    vae: 'qwen_image_2.1_vae_bf16.safetensors',
+  };
+}
+
 export function loadConfig(options = {}) {
   const warnings = [];
   const fileResult = readConfigFile(options.configFile ?? CONFIG_FILE);
@@ -117,69 +180,164 @@ export function loadConfig(options = {}) {
   let merged = deepMerge(DEFAULT_CONFIG, options.override ?? {});
   merged = deepMerge(merged, fileResult.config);
 
-  // 环境变量最后覆盖（便于临时换机器/换目录，不改文件）
+  // 环境变量最后覆盖（临时换机器/换后端，不必改文件）
   const env = options.env ?? process.env;
-  if (env.PICTURE_IMAGE_ROOT) merged.imageAiRoot = env.PICTURE_IMAGE_ROOT;
+  if (env.PICTURE_PROVIDER) merged.provider = env.PICTURE_PROVIDER;
+  if (env.PICTURE_DELIVERY) merged.delivery = env.PICTURE_DELIVERY;
+  if (env.PICTURE_IMAGE_ROOT) {
+    merged.providers['sd-cli'] = { ...(merged.providers['sd-cli'] ?? {}), imageAiRoot: env.PICTURE_IMAGE_ROOT };
+  }
   if (env.PICTURE_OUTPUT_DIR) merged.outputDir = env.PICTURE_OUTPUT_DIR;
-  if (env.PICTURE_BACKEND) merged.backend = env.PICTURE_BACKEND;
+  if (env.PICTURE_BACKEND) {
+    merged.providers['sd-cli'] = { ...(merged.providers['sd-cli'] ?? {}), backend: env.PICTURE_BACKEND };
+  }
   if (env.PICTURE_DISABLED === '1') merged.enabled = false;
-  if (env.PICTURE_QQ_DISABLED === '1') merged.qq.enabled = false;
 
   const cfg = validateConfig(merged);
-  cfg.warnings = warnings;
+  cfg.warnings = [...warnings, ...(cfg.warnings ?? [])];
   return cfg;
 }
 
 export function validateConfig(raw) {
   const cfg = deepMerge(DEFAULT_CONFIG, raw ?? {});
-  const roots = [];
-  const pushRoot = (p) => {
-    if (typeof p === 'string' && p.trim()) roots.push(path.resolve(p.trim()));
-  };
-  pushRoot(cfg.imageAiRoot);
-
-  cfg.imageAiRoot = roots[0] ?? DEFAULT_CONFIG.imageAiRoot;
-  cfg.outputDir = path.resolve(cfg.outputDir && String(cfg.outputDir).trim() ? String(cfg.outputDir) : path.join(cfg.imageAiRoot, 'output'));
-  cfg.cliPath = path.resolve(path.join(cfg.imageAiRoot, String(cfg.cliRelative || DEFAULT_CONFIG.cliRelative)));
-  cfg.modelsDir = path.resolve(path.join(cfg.imageAiRoot, 'models'));
-  cfg.pluginRoot = PLUGIN_ROOT;
+  const warnings = [];
 
   cfg.enabled = cfg.enabled !== false;
-  cfg.offloadToCpu = cfg.offloadToCpu !== false;
-  cfg.backend = String(cfg.backend || DEFAULT_CONFIG.backend).trim() || DEFAULT_CONFIG.backend;
 
+  // ── provider 表 ──
+  const providers = {};
+  for (const [id, value] of Object.entries(cfg.providers ?? {})) {
+    if (!isPlainObject(value)) continue;
+    const type = String(value.type ?? '').trim();
+    if (!PROVIDER_TYPES.includes(type)) {
+      warnings.push(`provider "${id}" 的 type="${type}" 不支持（可选：${PROVIDER_TYPES.join(' / ')}），已忽略`);
+      continue;
+    }
+    providers[id] = { ...value, id, type };
+  }
+  if (!Object.keys(providers).length) {
+    warnings.push('没有任何可用 provider，已回落到默认 sd-cli 配置');
+    providers['sd-cli'] = { ...DEFAULT_CONFIG.providers['sd-cli'], id: 'sd-cli', type: 'sd-cli' };
+  }
+  cfg.providers = providers;
+  if (!providers[cfg.provider]) {
+    const fallback = Object.keys(providers)[0];
+    warnings.push(`provider "${cfg.provider}" 不存在，已改用 "${fallback}"`);
+    cfg.provider = fallback;
+  }
+
+  // ── delivery 表 ──
+  const deliveries = {};
+  for (const [id, value] of Object.entries(cfg.deliveries ?? {})) {
+    if (!isPlainObject(value)) continue;
+    const type = String(value.type ?? '').trim();
+    if (!DELIVERY_TYPES.includes(type)) {
+      warnings.push(`delivery "${id}" 的 type="${type}" 不支持（可选：${DELIVERY_TYPES.join(' / ')}），已忽略`);
+      continue;
+    }
+    deliveries[id] = { ...value, id, type };
+  }
+  if (!Object.keys(deliveries).length) {
+    deliveries.local = { ...DEFAULT_CONFIG.deliveries.local, id: 'local', type: 'local' };
+  }
+  cfg.deliveries = deliveries;
+  if (!deliveries[cfg.delivery]) {
+    const fallback = deliveries.local ? 'local' : Object.keys(deliveries)[0];
+    warnings.push(`delivery "${cfg.delivery}" 不存在，已改用 "${fallback}"`);
+    cfg.delivery = fallback;
+  }
+
+  // ── 默认档与限制 ──
   cfg.defaults.size = ['1K', '2K', '4K'].includes(String(cfg.defaults.size)) ? String(cfg.defaults.size) : '1K';
   cfg.defaults.ratio = String(cfg.defaults.ratio || '1:1');
-  cfg.defaults.steps = clampInt(cfg.defaults.steps, 1, 8, 4);
-  cfg.defaults.cfgScale = clampNum(cfg.defaults.cfgScale, 1, 5, 1);
-  cfg.defaults.randomizeSeed = cfg.defaults.randomizeSeed !== false;
-
   cfg.limits.minSide = clampInt(cfg.limits.minSide, 64, 2048, 256);
   cfg.limits.maxSide = clampInt(cfg.limits.maxSide, 512, 4096, 4096);
   cfg.limits.minSteps = clampInt(cfg.limits.minSteps, 1, 8, 1);
   cfg.limits.maxSteps = clampInt(cfg.limits.maxSteps, 1, 8, 8);
+  cfg.limits.minCfg = clampNum(cfg.limits.minCfg, 0.5, 5, 1);
+  cfg.limits.maxCfg = clampNum(cfg.limits.maxCfg, 1, 20, 5);
   cfg.limits.maxPromptChars = clampInt(cfg.limits.maxPromptChars, 100, 8000, 1500);
   cfg.limits.timeoutMs = clampInt(cfg.limits.timeoutMs, 30000, 7200000, 1200000);
   cfg.limits.queueWaitMs = clampInt(cfg.limits.queueWaitMs, 5000, 7200000, 900000);
   cfg.limits.maxLogChars = clampInt(cfg.limits.maxLogChars, 500, 20000, 4000);
+  cfg.defaults.steps = clampInt(cfg.defaults.steps, cfg.limits.minSteps, cfg.limits.maxSteps, 8);
+  cfg.defaults.cfgScale = clampNum(cfg.defaults.cfgScale, cfg.limits.minCfg, cfg.limits.maxCfg, 1);
+  cfg.defaults.randomizeSeed = cfg.defaults.randomizeSeed !== false;
 
-  cfg.webui.enabled = cfg.webui.enabled !== false;
-  cfg.webui.url = String(cfg.webui.url || DEFAULT_CONFIG.webui.url).replace(/\/+$/, '');
-  cfg.webui.probeTimeoutMs = clampInt(cfg.webui.probeTimeoutMs, 300, 15000, 2500);
+  cfg.gallery = cfg.gallery ?? {};
+  cfg.gallery.maxEntries = clampInt(cfg.gallery.maxEntries, 50, 100000, 2000);
 
-  cfg.qq.enabled = cfg.qq.enabled !== false;
-  cfg.qq.maxSendBytes = clampInt(cfg.qq.maxSendBytes, 64 * 1024, 64 * 1024 * 1024, 8 * 1024 * 1024);
-  cfg.qq.captionGapMs = clampInt(cfg.qq.captionGapMs, 0, 5000, 700);
-  cfg.qq.requestTimeoutMs = clampInt(cfg.qq.requestTimeoutMs, 5000, 300000, 60000);
+  cfg.pluginRoot = PLUGIN_ROOT;
+  cfg.warnings = warnings;
+  cfg.providerName = cfg.provider;
+  cfg.deliveryName = cfg.delivery;
+  // 全局产物目录（非 sd-cli provider 用它；sd-cli 默认仍落在 <imageAiRoot>/output）
+  VIEW_ROOT.outputDir = path.resolve(
+    cfg.outputDir && String(cfg.outputDir).trim()
+      ? String(cfg.outputDir)
+      : path.join(PLUGIN_ROOT, 'outputs'),
+  );
+  cfg.globalOutputDir = VIEW_ROOT.outputDir;
+
+  // 顶层镜像 + 输出目录（provider 视图片见 buildProviderView）
+  applyProviderView(cfg, cfg.providers[cfg.provider]);
   return cfg;
 }
 
-/** 模型文件名（相对 models 目录）：与 app.py 完全一致，改一处即可。 */
-export function modelFiles() {
-  return {
-    diffusion: 'Qwen-Image-2.1-Turbo-AD-Q4_K.gguf',
-    llm: 'Qwen-Image-2.1-Turbo-Abliterated-Uncensored-AD-Q4_K.gguf',
-    llmVision: 'mmproj-Qwen-Image-2.1-Turbo-Abliterated-Uncensored-BF16.gguf',
-    vae: 'qwen_image_2.1_vae_bf16.safetensors',
-  };
+/** provider 的字段镜像到 cfg 顶层（sd-cli 会覆盖输出目录与模型路径，其它只换通用字段）。 */
+function applyProviderView(cfg, provider) {
+  const p = provider ?? {};
+  const globalOutputDir = cfg.globalOutputDir || VIEW_ROOT.outputDir || path.join(PLUGIN_ROOT, 'outputs');
+  cfg.activeProvider = p;
+  cfg.providerType = p.type ?? 'sd-cli';
+  cfg.outputDir = globalOutputDir;
+
+  if (p.type === 'sd-cli') {
+    cfg.imageAiRoot = path.resolve(String(p.imageAiRoot || DEFAULT_CONFIG.providers['sd-cli'].imageAiRoot));
+    cfg.outputDir = path.resolve(
+      p.outputDir && String(p.outputDir).trim()
+        ? String(p.outputDir)
+        : path.join(cfg.imageAiRoot, 'output'),
+    );
+    cfg.cliPath = path.resolve(path.join(cfg.imageAiRoot, String(p.cliRelative || DEFAULT_CONFIG.providers['sd-cli'].cliRelative)));
+    cfg.modelsDir = path.resolve(path.join(cfg.imageAiRoot, 'models'));
+    cfg.backend = String(p.backend || 'cuda0').trim() || 'cuda0';
+    cfg.mmap = p.mmap !== false;
+    cfg.offloadToCpu = p.offloadToCpu !== false;
+    cfg.models = { ...defaultModelFiles(), ...(isPlainObject(p.models) ? p.models : {}) };
+    cfg.webuiUrl = String(p.webuiUrl ?? DEFAULT_CONFIG.providers['sd-cli'].webuiUrl ?? '').trim();
+    cfg.webuiProbeTimeoutMs = 2500;
+  } else if (p.type === 'sd-server') {
+    cfg.baseUrl = String(p.baseUrl ?? '').trim();
+    cfg.model = String(p.model ?? '').trim();
+    cfg.timeoutMs = clampInt(p.timeoutMs, 10000, 7200000, cfg.limits.timeoutMs);
+  } else if (p.type === 'openai') {
+    cfg.baseUrl = String(p.baseUrl ?? '').trim();
+    cfg.model = String(p.model ?? '').trim();
+    cfg.size = String(p.size ?? '').trim();
+    cfg.quality = String(p.quality ?? '').trim();
+    cfg.responseFormat = String(p.responseFormat ?? '').trim();
+    cfg.timeoutMs = clampInt(p.timeoutMs, 10000, 7200000, 300000);
+  }
+  return cfg;
+}
+
+/**
+ * 任意 provider 的视图（picture_generate 的 provider 参数用）。
+ * 返回一个"像 cfg 一样"的对象：provider 实现从里面读 outputDir/defaults/limits/…
+ */
+export function buildProviderView(cfg, providerId) {
+  const id = String(providerId ?? '').trim();
+  const provider = cfg.providers?.[id];
+  if (!provider) {
+    const err = new Error(`没有名为 "${id}" 的 provider（可用：${Object.keys(cfg.providers ?? {}).join(' / ')}）`);
+    err.code = 'UNKNOWN_PROVIDER';
+    throw err;
+  }
+  if (provider.type === cfg.providerType) return { ...cfg, providerName: id, activeProvider: provider };
+
+  const view = { ...cfg, providerName: id, activeProvider: provider, providerType: provider.type };
+  applyProviderView(view, provider);
+  view.providerName = id;
+  return view;
 }

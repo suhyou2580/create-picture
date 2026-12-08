@@ -1,17 +1,68 @@
 {
   "enabled": true,
 
-  "imageAiRoot": "D:\\ImageAITurboU",
-  "outputDir": "",
-  "cliRelative": "stable-diffusion\\sd-cli.exe",
-  "backend": "cuda0",
-  "mmap": true,
-  "offloadToCpu": false,
+  "provider": "sd-cli",
+  "providers": {
+    "sd-cli": {
+      "type": "sd-cli",
+      "imageAiRoot": "D:\\ImageAITurboU",
+      "outputDir": "",
+      "cliRelative": "stable-diffusion\\sd-cli.exe",
+      "backend": "cuda0",
+      "mmap": true,
+      "offloadToCpu": true,
+      "webuiUrl": "http://127.0.0.1:7860",
+      "models": {}
+    },
+    "sd-server": {
+      "type": "sd-server",
+      "baseUrl": "http://127.0.0.1:1234",
+      "model": "",
+      "timeoutMs": 1200000
+    },
+    "openai": {
+      "type": "openai",
+      "baseUrl": "https://api.openai.com/v1",
+      "apiKey": "",
+      "apiKeyEnv": "OPENAI_API_KEY",
+      "model": "gpt-image-1",
+      "size": "",
+      "quality": "auto",
+      "responseFormat": "",
+      "timeoutMs": 300000
+    }
+  },
+
+  "delivery": "qq-onebot",
+  "deliveries": {
+    "qq-onebot": {
+      "type": "qq-onebot",
+      "bridgeConfigFile": "D:\\qq-bridge\\config.json",
+      "httpUrl": "",
+      "accessToken": "",
+      "allowGroups": [],
+      "allowPrivate": [],
+      "maxSendBytes": 8388608,
+      "captionGapMs": 700,
+      "requestTimeoutMs": 60000
+    },
+    "webhook": {
+      "type": "webhook",
+      "url": "",
+      "token": "",
+      "tokenEnv": "PICTURE_WEBHOOK_TOKEN",
+      "timeoutMs": 60000,
+      "includeBase64": true
+    },
+    "local": {
+      "type": "local"
+    }
+  },
 
   "defaults": {
     "size": "1K",
     "ratio": "1:1",
-    "steps": 4,
+    "steps": 8,
     "cfgScale": 1,
     "randomizeSeed": true
   },
@@ -24,27 +75,14 @@
     "minCfg": 1,
     "maxCfg": 5,
     "maxPromptChars": 1500,
-    "maxCacheEntries": 2000,
     "timeoutMs": 1200000,
     "queueWaitMs": 900000,
     "maxLogChars": 4000
   },
 
-  "webui": {
-    "enabled": true,
-    "url": "http://127.0.0.1:7860",
-    "probeTimeoutMs": 2500
-  },
+  "outputDir": "",
 
-  "qq": {
-    "enabled": true,
-    "bridgeConfigFile": "D:\\qq-bridge\\config.json",
-    "httpUrl": "",
-    "accessToken": "",
-    "allowGroups": [],
-    "allowPrivate": [],
-    "maxSendBytes": 8388608,
-    "captionGapMs": 700,
-    "requestTimeoutMs": 60000
+  "gallery": {
+    "maxEntries": 2000
   }
 }
