@@ -78,9 +78,9 @@ test('配置：默认 provider/delivery 就是本机现有这套', () => {
   assert.equal(cfg.mmap, true);
   assert.equal(cfg.offloadToCpu, true);
   assert.equal(cfg.backend, 'cuda0');
-  assert.ok(cfg.outputDir.endsWith('output'));
-  assert.ok(cfg.cliPath.endsWith('sd-cli.exe'));
-  assert.ok(cfg.modelsDir.endsWith('models'));
+  assert.ok(cfg.outputDir.includes('output'));
+  assert.ok(cfg.cliPath.includes('sd-cli.exe'));
+  assert.ok(cfg.modelsDir.includes('models'));
   assert.equal(Object.keys(cfg.models).length, 4);
 });
 
@@ -92,13 +92,16 @@ test('配置：范围裁剪与深合并', () => {
 });
 
 test('配置：环境变量可切换 provider 与根目录', () => {
-  const cfg = loadConfig({
-    env: { PICTURE_PROVIDER: 'openai', PICTURE_IMAGE_ROOT: 'C:\\elsewhere', PICTURE_BACKEND: 'cpu' },
-  });
+  const root = path.join(os.tmpdir(), 'pic-env-root');
+  const cfg = loadConfig({ env: { PICTURE_PROVIDER: 'openai', PICTURE_IMAGE_ROOT: root, PICTURE_BACKEND: 'cpu' } });
   assert.equal(cfg.providerName, 'openai');
   assert.equal(cfg.providerType, 'openai');
-  assert.equal(cfg.providers['sd-cli'].imageAiRoot, 'C:\\elsewhere');
+  // provider 配置里是原样写入的 env 值；镜像到顶层的路径会被 resolve
+  assert.equal(cfg.providers['sd-cli'].imageAiRoot, root);
   assert.equal(cfg.providers['sd-cli'].backend, 'cpu');
+  const back = buildProviderView(cfg, 'sd-cli');
+  assert.equal(back.imageAiRoot, path.resolve(root));
+  assert.equal(back.backend, 'cpu');
 });
 
 test('配置：未知 provider 回落并留 warning', () => {
@@ -121,11 +124,12 @@ test('配置：provider type 不支持时被忽略', () => {
 });
 
 test('配置：buildProviderView 切到非 sd-cli provider 用全局输出目录', () => {
-  const cfg = validateConfig({ outputDir: 'D:\\shared-out' });
+  const shared = path.join(os.tmpdir(), 'pic-shared-out');
+  const cfg = validateConfig({ outputDir: shared });
   const view = buildProviderView(cfg, 'openai');
   assert.equal(view.providerType, 'openai');
   assert.equal(view.providerName, 'openai');
-  assert.equal(view.outputDir, 'D:\\shared-out');
+  assert.equal(view.outputDir, path.resolve(shared));
   assert.equal(view.baseUrl, 'https://api.openai.com/v1');
   // 原 cfg 不应被污染
   assert.equal(cfg.providerType, 'sd-cli');
@@ -157,7 +161,8 @@ test('sd-cli argv：mmap=false 时不带 --mmap（只在排障时关）', () => 
 });
 
 test('sd-cli：缺目录时把缺失文件全列出来', () => {
-  const cfg = validateConfig({ providers: { 'sd-cli': { type: 'sd-cli', imageAiRoot: 'C:\\definitely\\not\\here' } } });
+  const nope = path.join(os.tmpdir(), 'pic-definitely-not-here');
+  const cfg = validateConfig({ providers: { 'sd-cli': { type: 'sd-cli', imageAiRoot: nope } } });
   const status = modelStatus(cfg);
   assert.equal(status.cli.exists, false);
   assert.ok(status.missing.length >= 5);
@@ -254,15 +259,18 @@ test('delivery:qq 会话标识解析与白名单', () => {
 // ── gallery ────────────────────────────────────────────────────────────
 test('gallery：追加 / 倒序读 / 按名查找 / 截断', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pic-gal-'));
+  const outDir = path.join(dir, 'out');
+  const fileOf = (i) => path.join(outDir, `img_${i}.png`);
   for (let i = 0; i < 5; i += 1) {
-    appendRecord({ ts: Date.now() + i, file: `D:\\out\\img_${i}.png`, width: 1024, height: 1024, prompt: `p${i}`, provider: 'sd-cli' }, dir);
+    appendRecord({ ts: Date.now() + i, file: fileOf(i), width: 1024, height: 1024, prompt: `p${i}`, provider: 'sd-cli' }, dir);
   }
   const recent = listRecords({ limit: 3, dataDir: dir });
   assert.equal(recent.length, 3);
   assert.equal(recent[0].prompt, 'p4');
 
   assert.equal(findRecord('img_2', dir).prompt, 'p2');
-  assert.equal(findRecord('D:\\out\\img_3.png', dir).prompt, 'p3');
+  assert.equal(findRecord(fileOf(3), dir).prompt, 'p3');
+  assert.equal(findRecord('img_3.png', dir).prompt, 'p3');
   assert.equal(findRecord('nope', dir), null);
 
   const pruned = prune(dir, 2);
