@@ -1,5 +1,5 @@
 {
   "prompt": "一只戴墨镜的柴犬在冲浪，夕阳，插画风",
-  "send_to": "private:2077884862",
-  "caption": "QQagent 工具链自测：这张是 picture_generate 生成后自己发的"
+  "target": "group:123456789",
+  "caption": "端到端自测：这张是 picture_generate 生成后自己投递的"
 }
