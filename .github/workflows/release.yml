@@ -27,8 +27,10 @@ jobs:
 
       - name: Build release notes
         run: |
-          cat > NOTES.md <<EOF
-          ## create picture ${GITHUB_REF_NAME}
+          # 用带引号的 heredoc（'EOF'）：里面的反引号/`$` 一律按字面写，不被 bash 展开。
+          # 版本号用 Actions 表达式在 YAML 层替换（不吃 heredoc 引号的限制）。
+          cat > NOTES.md <<'EOF'
+          ## create picture ${{ github.ref_name }}
 
           通用画图工具（MCP + CLI）：provider 与 delivery 双解耦。
 
@@ -40,11 +42,11 @@ jobs:
 
           安装：不需要 `npm install`，拷走即可用。
 
-          ```json
+          ```
           { "mcpServers": { "create-picture": { "command": "node", "args": ["<path>/bin/create-picture-mcp.mjs"] } } }
           ```
 
-          完整说明见 [README.md](https://github.com/${{ github.repository }}#readme)。
+          完整说明见 README.md。
           EOF
 
       - name: Publish GitHub Release
