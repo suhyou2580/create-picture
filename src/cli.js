@@ -11,6 +11,7 @@
  *   node src/cli.js --send-only last --target private:2077884862 --delivery qq-onebot
  */
 import path from 'node:path';
+import fs from 'node:fs';
 
 import { loadConfig } from './config.js';
 import { generateImage, describeProviders } from './providers/index.js';
@@ -87,6 +88,16 @@ async function statusReport(cfg) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const cfg = loadConfig();
+
+  if (args.version || args.v) {
+    let v = '0.0.0';
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(cfg.pluginRoot, 'package.json'), 'utf8'));
+      v = pkg.version ?? v;
+    } catch { /* 读不到就用兜底版本号 */ }
+    console.log(`create-picture-mcp ${v}  (${cfg.providerName} / ${cfg.deliveryName})`);
+    return 0;
+  }
 
   if (args.help || args.h) { console.log(usage()); return 0; }
 

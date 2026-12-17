@@ -1,0 +1,56 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: tag → GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # 零依赖项目：打 tag 也先把单测跑一遍，红着不发版
+      - name: Unit tests
+        run: node --test
+
+      - name: Build release notes
+        run: |
+          cat > NOTES.md <<EOF
+          ## create picture ${GITHUB_REF_NAME}
+
+          通用画图工具（MCP + CLI）：provider 与 delivery 双解耦。
+
+          - **provider**：`sd-cli`（本地 stable-diffusion.cpp）/ `sd-server`（A1111 兼容 HTTP）/ `openai`（OpenAI 兼容 images API）
+          - **delivery**：`qq-onebot`（OneBot v11 群/私聊）/ `webhook`（POST JSON）/ `local`（只落盘）
+          - 四个 MCP 工具：`picture_generate` / `picture_send` / `picture_list` / `picture_status`
+          - 独立 stdio MCP server（零依赖、手写 JSON-RPC）：`node bin/create-picture-mcp.mjs`
+          - 标准档默认：1K（1024×1024）/ 8 步 / CFG 1 / CPU 卸载 / mmap
+
+          安装：不需要 `npm install`，拷走即可用。
+
+          ```json
+          { "mcpServers": { "create-picture": { "command": "node", "args": ["<path>/bin/create-picture-mcp.mjs"] } } }
+          ```
+
+          完整说明见 [README.md](https://github.com/${{ github.repository }}#readme)。
+          EOF
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: NOTES.md
+          generate_release_notes: true
+          draft: false
+          prerelease: false

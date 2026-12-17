@@ -1,5 +1,10 @@
 # create picture
 
+[![CI](https://github.com/suhyou2580/create-picture/actions/workflows/ci.yml/badge.svg)](https://github.com/suhyou2580/create-picture/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/suhyou2580/create-picture)](https://github.com/suhyou2580/create-picture/releases)
+[![License: MIT](https://img.shields.io/github/license/suhyou2580/create-picture)](LICENSE)
+[![Node](https://img.shields.io/badge/node-%3E%3D22.5-brightgreen)](package.json)
+
 给 **任何 AI agent** 用的通用画图工具：四个 MCP 工具 + 一个 CLI，后端和投递通道都可以换。
 
 ```
