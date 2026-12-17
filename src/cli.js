@@ -17,6 +17,7 @@ import { loadConfig } from './config.js';
 import { generateImage, describeProviders } from './providers/index.js';
 import { deliverImage, describeDeliveries } from './deliver/index.js';
 import { listRecords, appendRecord, findRecord } from './gallery.js';
+import { resolveDimensions, describeDimensions } from './sizes.js';
 
 function parseArgs(argv) {
   const out = { _: [] };
@@ -78,7 +79,15 @@ async function statusReport(cfg) {
     delivery: cfg.deliveryName,
     providers,
     deliveries,
-    defaults: cfg.defaults,
+    defaults: {
+      ...cfg.defaults,
+      resolution: describeDimensions(resolveDimensions({
+        size: cfg.defaults.size,
+        ratio: cfg.defaults.ratio,
+        minSide: cfg.limits.minSide,
+        maxSide: cfg.limits.maxSide,
+      })),
+    },
     limits: cfg.limits,
     output_dir: cfg.outputDir,
     warnings: cfg.warnings ?? [],

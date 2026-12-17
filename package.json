@@ -1,6 +1,6 @@
 {
   "name": "create-picture-mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": false,
   "type": "module",
   "description": "Universal picture generation for AI agents: MCP tools + CLI over local stable-diffusion.cpp, A1111-compatible or OpenAI-compatible backends, with pluggable delivery (QQ OneBot / webhook / local).",

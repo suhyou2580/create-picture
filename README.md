@@ -280,6 +280,9 @@ create picture/
 │  ├─ verify-mcp.mjs         零依赖 JSON-RPC：确认注册 + 可 --call 端到端
 │  └─ e2e-args.example.json  端到端调用参数示例
 ├─ tests/units.test.mjs      26 个单测（尺寸/配置/provider/delivery/gallery）
+├─ examples/webui/           通用网页端（薄壳：只调 cli.js，不碰模型参数）
+│  ├─ app.py                 Gradio UI（provider 下拉/默认档都从 --status 动态取）
+│  └─ README.md              为什么不是照搬原 app.py + 运行方式
 ├─ data/                     运行期：gallery.jsonl、generate.lock、tmp/
 └─ config.example.json
 ```
