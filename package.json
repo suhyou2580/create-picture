@@ -17,7 +17,7 @@
     "onebot",
     "agent"
   ],
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "author": "suhyou2580",
   "engines": {
     "node": ">=22.5"
